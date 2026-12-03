@@ -190,6 +190,7 @@ public class DialogueManager : MonoBehaviour
     private bool isForcedEndDialogue = false;
     private bool hasCheckedIntroForCurrentScene = false;
     private bool sceneChangedDuringDialogue = false;
+    private bool gameplayStartRequested = false;
 
     // Pause state tracking
     private bool gameWasPausedByDialogue = false;
@@ -243,8 +244,8 @@ public class DialogueManager : MonoBehaviour
         }
         else
         {
-            // Fallback: ensure game is running
-            Time.timeScale = 1f;
+            // Fallback: ensure game is running (ikuti kecepatan pilihan pemain)
+            Time.timeScale = GameManager.Instance != null ? GameManager.Instance.GetCurrentSpeedMultiplier() : 1f;
             Debug.Log("[Dialogue] ▶️  Game resumed (fallback, Time.timeScale = 1)");
         }
     }
@@ -268,6 +269,9 @@ public class DialogueManager : MonoBehaviour
 
         // ✅ FIX: Set flag to indicate scene changed - dialogue coroutines should check this
         sceneChangedDuringDialogue = true;
+
+        // Scene baru → gameplay boleh dimulai lagi (sekali)
+        gameplayStartRequested = false;
 
         // ✅ CRITICAL FIX: Don't update UI references if dialogue is currently active
         // This prevents interrupting active dialogue during scene transitions
@@ -306,6 +310,42 @@ public class DialogueManager : MonoBehaviour
             if (dialogueText == null) Debug.LogWarning("[Dialogue]   - DialogueText is NULL");
             if (speakerNameText == null) Debug.LogWarning("[Dialogue]   - SpeakerNameText is NULL");
         }
+    }
+
+    // Ada lebih dari satu object bernama "SkipButton" di scene level (satu untuk dialog,
+    // satu untuk skip tutorial). GameObject.Find bisa mengembalikan yang salah, sehingga
+    // SkipDialogue terpasang ke tombol skip tutorial. Pilih yang benar-benar milik dialog.
+    private UnityEngine.UI.Button FindDialogueSkipButton()
+    {
+        UnityEngine.UI.Button fallback = null;
+        UnityEngine.UI.Button[] buttons = FindObjectsOfType<UnityEngine.UI.Button>();
+        foreach (var b in buttons)
+        {
+            if (b == null || b.name != "SkipButton") continue;
+
+            // 1) Paling pasti: tombol di dalam DialoguePanel
+            if (dialoguePanel != null && b.transform.IsChildOf(dialoguePanel.transform))
+                return b;
+
+            // 2) Lewati tombol yang di Inspector memanggil TutorialManager.SkipTutorial
+            bool isTutorialSkip = false;
+            int count = b.onClick.GetPersistentEventCount();
+            for (int i = 0; i < count; i++)
+            {
+                if (b.onClick.GetPersistentMethodName(i) == "SkipTutorial")
+                {
+                    isTutorialSkip = true;
+                    break;
+                }
+            }
+            if (!isTutorialSkip && fallback == null)
+                fallback = b;
+        }
+
+        if (fallback != null) return fallback;
+
+        // 3) Perilaku lama
+        return GameObject.Find("SkipButton")?.GetComponent<UnityEngine.UI.Button>();
     }
 
     private void FindUIComponents()
@@ -353,7 +393,7 @@ public class DialogueManager : MonoBehaviour
 
         if (skipButton == null)
         {
-            skipButton = GameObject.Find("SkipButton")?.GetComponent<UnityEngine.UI.Button>();
+            skipButton = FindDialogueSkipButton();
             if (skipButton != null)
             {
                 skipButton.onClick.AddListener(SkipDialogue);
@@ -597,6 +637,15 @@ public class DialogueManager : MonoBehaviour
             yield break;
         }
 
+        // Di Level 1 method ini bisa terpanggil 2x (dari HandleLevel1StartSequence dan dari
+        // EndDialogue → StartTutorialIfNeeded). Mulai gameplay cukup sekali per scene.
+        if (gameplayStartRequested)
+        {
+            Debug.Log("[Dialogue] Gameplay already started for this scene - ignoring duplicate call");
+            yield break;
+        }
+        gameplayStartRequested = true;
+
         // Check for tutorial
         // Kalau tutorial sudah selesai (atau bukan level 1), baru lanjut normal
         TutorialManager tutorialManager = FindObjectOfType<TutorialManager>();
@@ -800,6 +849,10 @@ public class DialogueManager : MonoBehaviour
 
         isTyping = false;
 
+        // Tunggu 1 frame: Space yang dipakai untuk mempercepat ketikan (di frame yang sama)
+        // tidak boleh langsung dihitung sebagai "lanjut ke baris berikutnya".
+        yield return null;
+
         // Wait for spacebar input to advance (no auto-advance)
         Debug.Log("[Dialogue] Line typing complete - press SPACEBAR to continue to next line");
 
@@ -837,6 +890,19 @@ public class DialogueManager : MonoBehaviour
 
     private void EndDialogue()
     {
+        // Hentikan coroutine ketikan & kosongkan antrean. Tanpa ini, setelah Skip
+        // coroutine lama masih menunggu Space dan bisa memanggil EndDialogue lagi.
+        if (currentTypingCoroutine != null)
+        {
+            StopCoroutine(currentTypingCoroutine);
+            currentTypingCoroutine = null;
+        }
+        isTyping = false;
+        skipRequested = false;
+        dialogueQueue?.Clear();
+        speakerQueue?.Clear();
+        portraitQueue?.Clear();
+
         if (dialoguePanel != null)
             dialoguePanel.SetActive(false);
 
@@ -953,6 +1019,16 @@ public class DialogueManager : MonoBehaviour
     private void StartActualGameplayAfterTutorialVictory()
     {
         TutorialManager tutorialManager = FindObjectOfType<TutorialManager>();
+
+        // Hanya relevan kalau tutorial masih berjalan. Setelah kemenangan level sungguhan
+        // (tutorial sudah selesai / level 2+) memanggil ini akan me-reset koin, memperbaiki
+        // tower, menjalankan waktu, atau memunculkan roulette di atas panel Victory.
+        if (tutorialManager == null || !tutorialManager.tutorialActive)
+        {
+            Debug.Log("[Dialogue] Victory dialogue finished - no tutorial active, nothing to restart");
+            return;
+        }
+
         if (tutorialManager != null)
         {
             tutorialManager.StartActualGameplayAfterVictoryDialogue();

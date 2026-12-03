@@ -105,17 +105,19 @@ public class LevelManager : MonoBehaviour
         return 1;
     }
     
-    // Call this when player wins the level (called by Tower when enemy tower dies)
-    public void LevelCompleted()
-    {
-        if (isTransitioning)
-            return;
+    // Hadiah gem saat level dimenangkan (nilai sama seperti sebelumnya).
+    // Dipisah supaya bisa dipanggil dari alur kemenangan Tower (LevelCompleted tidak pernah dipanggil),
+    // dan dijaga agar hanya diberikan sekali per scene.
+    private bool rewardGranted = false;
 
-        Debug.Log($"[LevelManager] 🏆 LevelCompleted called - Current: {currentLevel}, Total: {totalLevels}, IsLastLevel: {IsLastLevel()}");
-        Debug.Log($"[LevelManager] 🏆 Condition check: currentLevel({currentLevel}) < totalLevels({totalLevels}) = {currentLevel < totalLevels}");
+    public void GrantLevelCompletionReward()
+    {
+        if (rewardGranted) return;
 
         if (GemManager.Instance != null)
         {
+            rewardGranted = true;
+
             int reward = 0;
             switch (currentLevel)
             {
@@ -131,6 +133,18 @@ public class LevelManager : MonoBehaviour
             GemManager.Instance.ConvertLevelGemToTotal();
             Debug.Log($"[LevelReward] Player dapat {reward} Gems!");
         }
+    }
+
+    // Call this when player wins the level (called by Tower when enemy tower dies)
+    public void LevelCompleted()
+    {
+        if (isTransitioning)
+            return;
+
+        Debug.Log($"[LevelManager] 🏆 LevelCompleted called - Current: {currentLevel}, Total: {totalLevels}, IsLastLevel: {IsLastLevel()}");
+        Debug.Log($"[LevelManager] 🏆 Condition check: currentLevel({currentLevel}) < totalLevels({totalLevels}) = {currentLevel < totalLevels}");
+
+        GrantLevelCompletionReward();
 
         // Mark current level as completed so it can be selected in level select
         if (PersistenceManager.Instance != null)

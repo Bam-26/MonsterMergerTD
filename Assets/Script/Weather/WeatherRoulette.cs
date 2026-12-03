@@ -81,13 +81,13 @@ public class WeatherRoulette : MonoBehaviour
     {
         if (WeatherManager.Instance == null) return;
 
-        if (Input.GetKeyDown(KeyCode.Alpha1))
+        if (GameDebugConfig.DebugShortcutPressed(KeyCode.F1))
             WeatherManager.Instance.StartWeather(WeatherType.Sunny, weatherDuration);
 
-        if (Input.GetKeyDown(KeyCode.Alpha2))
+        if (GameDebugConfig.DebugShortcutPressed(KeyCode.F2))
             WeatherManager.Instance.StartWeather(WeatherType.Fog, weatherDuration);
 
-        if (Input.GetKeyDown(KeyCode.Alpha3))
+        if (GameDebugConfig.DebugShortcutPressed(KeyCode.F3))
             WeatherManager.Instance.StartWeather(WeatherType.AcidRain, weatherDuration);
     }
 
@@ -162,9 +162,11 @@ public class WeatherRoulette : MonoBehaviour
 
         roulettePanel?.SetActive(false);
         
-        GameManager.Instance?.ReleasePause("WeatherRoulette");
-    
-        Time.timeScale = 1f;
+        // ReleasePause sudah mengembalikan kecepatan (normal / fast-forward) kalau tidak ada pause lain
+        if (GameManager.Instance != null)
+            GameManager.Instance.ReleasePause("WeatherRoulette");
+        else
+            Time.timeScale = 1f;
         Debug.Log("[WeatherRoulette] ▶️ Game resumed - gameplay should start now");
 
         // Unduck audio
@@ -216,6 +218,12 @@ public class WeatherRoulette : MonoBehaviour
         {
             yield break; 
         }
+
+        // EnableRoulette bisa dipanggil dari dua tempat (GameManager & safety check) dan
+        // keduanya menunggu dialog; cek ulang di sini supaya roulette tidak muncul 2x
+        // (2x RequestPause → 1x ReleasePause = game tetap ter-pause).
+        if (hasShownRouletteThisLevel)
+            yield break;
 
         // ✅ NEW: Mark that roulette has been shown
         hasShownRouletteThisLevel = true;

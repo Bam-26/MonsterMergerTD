@@ -52,6 +52,7 @@ public class Tower : MonoBehaviour
 
     public void RepairTower()
     {
+        isDestroyedHandled = false;
         currentHealth = maxHealth;
         OnHealthChanged?.Invoke(currentHealth);
         Debug.Log($"[Tower] {owner} tower repaired to full health: {currentHealth}/{maxHealth}");
@@ -229,8 +230,15 @@ public class Tower : MonoBehaviour
         }
     }
     
+    // True setelah tower hancur dan sudah ditangani (direset oleh RepairTower)
+    private bool isDestroyedHandled = false;
+
     void OnTowerDestroyed()
     {
+        // Damage beruntun di frame yang sama tidak boleh memicu urutan menang/kalah berkali-kali
+        if (isDestroyedHandled) return;
+        isDestroyedHandled = true;
+
         TutorialManager tm = tutorialManager;
 
         if (tm == null)
@@ -243,6 +251,10 @@ public class Tower : MonoBehaviour
             tm.OnTutorialTowerDestroyed(this);
             return;
         }
+
+        // Tandai permainan selesai supaya tower lawan, spawn AI, dan summon berhenti
+        if (GameManager.Instance != null)
+            GameManager.Instance.SetGameOver();
 
         if (owner == TowerOwner.Player)
         {
@@ -321,6 +333,9 @@ public class Tower : MonoBehaviour
 
             // Unlock next level
             LevelManager.Instance.UnlockNextLevel();
+
+            // Hadiah gem kemenangan (sebelumnya hanya ada di LevelCompleted yang tidak pernah dipanggil)
+            LevelManager.Instance.GrantLevelCompletionReward();
         }
 
         // STEP 3: Show victory panel after dialogue
@@ -452,6 +467,11 @@ public class Tower : MonoBehaviour
 
     public void TakeDamage(int damage)
     {
+        // Setelah menang/kalah, tower tidak menerima damage lagi
+        // (mencegah game over muncul setelah kemenangan atau sebaliknya)
+        if (isDestroyedHandled) return;
+        if (GameManager.Instance != null && GameManager.Instance.IsGameOver()) return;
+
         currentHealth -= damage;
         currentHealth = Mathf.Clamp(currentHealth, 0, maxHealth);
         Debug.Log($"[{owner} TOWER] Took {damage} damage → HP: {currentHealth}/{maxHealth}");

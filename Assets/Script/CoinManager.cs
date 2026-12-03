@@ -98,6 +98,17 @@ public class CoinManager : MonoBehaviour
         return true;
     }
 
+    /// <summary>
+    /// Reset hanya koin pemain. Dipakai saat tutorial selesai → gameplay sungguhan dimulai,
+    /// supaya koin awal AI (diberikan EnemyDeployManager saat Start) tidak ikut terhapus.
+    /// </summary>
+    public void ResetPlayerCoins()
+    {
+        playerCoins = 0;
+        UpdatePlayerUI();
+        Debug.Log("[COIN] Reset player coins");
+    }
+
     public void ResetCoins()
     {
         playerCoins = 0;

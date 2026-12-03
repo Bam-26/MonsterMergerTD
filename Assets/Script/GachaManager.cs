@@ -207,13 +207,12 @@ public class GachaManager : MonoBehaviour
             return null;
         }
 
-        // Escalate cost normally
-        summonsSinceReset++;
-
         // Add tutorial troop to inventory as TroopInstance
         if (TroopInventory.Instance != null)
         {
             bool added = TroopInventory.Instance.AddTroop(new TroopInstance(tutorialTroop));
+            if (added)
+                summonsSinceReset++; // Escalate cost normally (hanya kalau summon berhasil)
             if (added)
                 Debug.Log($"[Tutorial Gacha] Added tutorial troop to inventory: {tutorialTroop.displayName}");
             else
@@ -240,8 +239,10 @@ public class GachaManager : MonoBehaviour
             return null;
         }
 
-        summonsSinceReset++;
-        Debug.Log($"[Gacha] Summon #{summonsSinceReset} (Cost: {currentCost})");
+        // NOTE: summonsSinceReset baru dinaikkan setelah troop benar-benar masuk inventory.
+        // Sebelumnya dinaikkan di sini, sehingga summon yang di-refund (mis. inventory penuh)
+        // tetap membuat harga summon berikutnya naik.
+        Debug.Log($"[Gacha] Summon #{summonsSinceReset + 1} (Cost: {currentCost})");
 
         TroopRarity pulledRarity = DetermineRarity();
         TroopData newTroop = GetRandomTroopOfRarity(pulledRarity);
@@ -268,6 +269,9 @@ public class GachaManager : MonoBehaviour
             CoinManager.Instance.AddPlayerCoins(currentCost);
             return null;
         }
+
+        // Summon berhasil → harga summon berikutnya naik
+        summonsSinceReset++;
 
         Debug.Log($"[Gacha] Successfully added {newTroop.displayName} to inventory, refreshing UI...");
         TroopInventory.Instance.RefreshUI();
@@ -458,11 +462,35 @@ public class GachaManager : MonoBehaviour
         {
             SetButtonGrayColor(btn);
         }
+        else if (canAfford && btn != null)
+        {
+            // Kembalikan warna asli (sebelumnya tombol tetap abu-abu selamanya
+            // setelah sekali tidak mampu bayar)
+            RestoreButtonColor(btn);
+        }
+    }
+
+    private Button colorCachedButton;
+    private ColorBlock originalButtonColors;
+
+    private void CacheOriginalButtonColor(Button button)
+    {
+        if (colorCachedButton == button) return;
+        colorCachedButton = button;
+        originalButtonColors = button.colors;
+    }
+
+    private void RestoreButtonColor(Button button)
+    {
+        if (button == null || colorCachedButton != button) return;
+        button.colors = originalButtonColors;
     }
 
     private void SetButtonGrayColor(Button button)
     {
         if (button == null) return;
+
+        CacheOriginalButtonColor(button);
 
         ColorBlock colors = button.colors;
         Color grayColor = new Color(0.5f, 0.5f, 0.5f, 1f); // Consistent gray color

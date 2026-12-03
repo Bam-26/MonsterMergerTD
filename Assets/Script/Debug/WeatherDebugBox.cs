@@ -7,6 +7,7 @@ public class WeatherDebugBox : MonoBehaviour
 
     private void OnGUI()
     {
+        if (!GameDebugConfig.IsDebugAllowed) return;
         GUILayout.BeginArea(new Rect(10, 10, 220, 170), GUI.skin.box);
         GUILayout.Label("WEATHER DEBUG");
 

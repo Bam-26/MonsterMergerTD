@@ -59,7 +59,14 @@ public class TroopDeployManager : MonoBehaviour
     {
         AudioManager.Instance?.PlayButtonClick();
         Debug.Log($"[DEPLOY] DeploySelectedTroop called at {Time.time}");
-        
+
+        // Setelah menang/kalah tidak boleh deploy lagi (tombol Deploy masih bisa diklik di balik panel)
+        if (GameManager.Instance != null && GameManager.Instance.IsGameOver())
+        {
+            Debug.Log("[DEPLOY] Game is over - deployment blocked");
+            return;
+        }
+
         if (!canDeploy)
         {
             Debug.Log("[DEPLOY] Deployment on cooldown...");
@@ -146,18 +153,35 @@ public class TroopDeployManager : MonoBehaviour
         KeyCode.Minus, KeyCode.Equals
     };
 
+    private TutorialManager cachedTutorialManager;
+    private bool tutorialLookupDone = false;
+
     void Update()
     {
         // ✅ FIX: Check if tutorial is active before processing keyboard shortcuts
-        bool tutorialActive = false;
-        TutorialManager tutorialManager = FindObjectOfType<TutorialManager>();
-        if (tutorialManager != null)
+        // (TutorialManager dicari sekali saja, bukan FindObjectOfType setiap frame)
+        if (!tutorialLookupDone)
         {
-            tutorialActive = tutorialManager.tutorialActive;
+            cachedTutorialManager = FindObjectOfType<TutorialManager>();
+            tutorialLookupDone = true;
         }
+
+        bool tutorialActive = cachedTutorialManager != null && cachedTutorialManager.tutorialActive;
 
         // ✅ FIX: If tutorial is active, don't process keyboard shortcuts
         if (tutorialActive)
+        {
+            return;
+        }
+
+        // Shortcut keyboard tidak boleh jalan saat game di-pause (dialog, roulette, settings,
+        // konfirmasi keluar, boss intro) atau setelah menang/kalah.
+        // Contoh konflik: Space untuk lanjut dialog sekaligus men-deploy troop.
+        if (Time.timeScale == 0f)
+        {
+            return;
+        }
+        if (GameManager.Instance != null && GameManager.Instance.IsGameOver())
         {
             return;
         }

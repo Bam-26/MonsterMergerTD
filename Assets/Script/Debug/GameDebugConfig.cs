@@ -22,9 +22,40 @@ public class GameDebugConfig : MonoBehaviour
     [Header("Drop Debug")]
     public bool forceGemDrop100 = false;
 
-    public bool ShouldGiveDebugGem() => enableDebugging && giveDebugGem;
-    public bool ShouldUnlockAllLevels() => enableDebugging && unlockAllLevels;
-    public bool ShouldForceGemDrop100() => enableDebugging && forceGemDrop100;
+    // Release players never enable developer features, even if a prefab was left enabled.
+    public static bool IsDebugAllowed
+    {
+        get
+        {
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            return Instance != null && Instance.enableDebugging;
+#else
+            return false;
+#endif
+        }
+    }
+
+    private static readonly System.Collections.Generic.Dictionary<KeyCode, int> shortcutFrames =
+        new System.Collections.Generic.Dictionary<KeyCode, int>();
+
+    public static bool DebugShortcutPressed(KeyCode key)
+    {
+        if (!IsDebugAllowed ||
+            !(Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl)) ||
+            !(Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift)) ||
+            !Input.GetKeyDown(key)) return false;
+
+        // More than one menu component can observe the same input frame.
+        int frame;
+        if (shortcutFrames.TryGetValue(key, out frame) && frame == Time.frameCount)
+            return false;
+        shortcutFrames[key] = Time.frameCount;
+        return true;
+    }
+
+    public bool ShouldGiveDebugGem() => IsDebugAllowed && giveDebugGem;
+    public bool ShouldUnlockAllLevels() => IsDebugAllowed && unlockAllLevels;
+    public bool ShouldForceGemDrop100() => IsDebugAllowed && forceGemDrop100;
 
     private void Awake()
     {
@@ -42,6 +73,6 @@ public class GameDebugConfig : MonoBehaviour
 
 
     // Helper functions biar kodingan di script lain rapi
-    public bool ShouldSkipDialogue() => enableDebugging && skipDialogue;
-    public bool ShouldSkipTutorial() => enableDebugging && skipTutorial;
+    public bool ShouldSkipDialogue() => IsDebugAllowed && skipDialogue;
+    public bool ShouldSkipTutorial() => IsDebugAllowed && skipTutorial;
 }

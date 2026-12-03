@@ -67,6 +67,23 @@ public class SettingsManager : MonoBehaviour
 
     private Image troopDisplayImage;
 
+    // ==================== PAUSE STATE ====================
+    // Settings (termasuk sub-panel Volume/Directory/Help) dianggap terbuka sampai ditutup.
+    private bool settingsActive = false;
+    // timeScale sebelum Settings dibuka (bisa 0 saat dialog/roulette, atau 2 saat fast-forward)
+    private float timeScaleBeforeOpen = 1f;
+    // Frame terakhir Settings ditutup lewat Escape (supaya GameManager tidak ikut memproses Escape yang sama)
+    private static int lastEscapeCloseFrame = -1;
+
+    public bool IsOpen => settingsActive || (settingsPanel != null && settingsPanel.activeSelf);
+
+    /// <summary>True kalau Escape frame ini sudah/akan dipakai oleh Settings.</summary>
+    public static bool IsHandlingEscape()
+    {
+        if (lastEscapeCloseFrame == Time.frameCount) return true;
+        return Instance != null && Instance.IsOpen;
+    }
+
     // ==================== UNITY LIFECYCLE ====================
 
     private void Awake()
@@ -75,6 +92,11 @@ public class SettingsManager : MonoBehaviour
             Instance = this;
         else
             Destroy(gameObject);
+    }
+
+    private void OnDestroy()
+    {
+        if (Instance == this) Instance = null;
     }
 
     private void Start()
@@ -93,8 +115,11 @@ public class SettingsManager : MonoBehaviour
 
     private void Update()
     {
-        if (Input.GetKeyDown(KeyCode.Escape) && settingsPanel.activeSelf)
+        if (Input.GetKeyDown(KeyCode.Escape) && IsOpen)
+        {
+            lastEscapeCloseFrame = Time.frameCount;
             CloseSettings();
+        }
     }
 
     // ==================== BUTTON SETUP ====================
@@ -137,8 +162,24 @@ public class SettingsManager : MonoBehaviour
         AudioManager.Instance?.PlayButtonClick();
 
         bool isOpen = !settingsPanel.activeSelf;
-        settingsPanel.SetActive(isOpen);
-        Time.timeScale = isOpen ? 0f : 1f;
+
+        if (isOpen)
+        {
+            // Simpan kecepatan hanya saat benar-benar baru dibuka
+            // (bukan saat kembali dari sub-panel yang sudah mem-pause game)
+            if (!settingsActive)
+            {
+                timeScaleBeforeOpen = Time.timeScale;
+                settingsActive = true;
+            }
+            settingsPanel.SetActive(true);
+            Time.timeScale = 0f;
+        }
+        else
+        {
+            settingsPanel.SetActive(false);
+            RestoreTimeScale();
+        }
 
         if (isOpen)
         {
@@ -153,9 +194,16 @@ public class SettingsManager : MonoBehaviour
         AudioManager.Instance?.PlayButtonClick();
 
         settingsPanel.SetActive(false);
-        Time.timeScale = 1f;
+        RestoreTimeScale();
         HideAllPanels();
         HideAllBackButtons();
+    }
+
+    // Kembalikan kecepatan seperti sebelum Settings dibuka (tidak memaksa 1x)
+    private void RestoreTimeScale()
+    {
+        Time.timeScale = settingsActive ? timeScaleBeforeOpen : 1f;
+        settingsActive = false;
     }
 
     private void ShowVolumePanel()
@@ -228,6 +276,7 @@ public class SettingsManager : MonoBehaviour
 
         // Close settings first
         settingsPanel.SetActive(false);
+        settingsActive = false;
 
         // Resume game time
         Time.timeScale = 1f;
@@ -253,6 +302,7 @@ public class SettingsManager : MonoBehaviour
 
         // Close settings first
         settingsPanel.SetActive(false);
+        settingsActive = false;
 
         // Resume game time
         Time.timeScale = 1f;

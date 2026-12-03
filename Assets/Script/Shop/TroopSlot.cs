@@ -12,16 +12,25 @@ public class TroopSlot : MonoBehaviour
         slotImage = GetComponent<Image>();
     }
 
+    /// <summary>Gambar yang dipasang di Inspector pada slot ini (tanpa mengubah TroopData).</summary>
+    public Sprite SlotSprite
+    {
+        get
+        {
+            if (slotImage == null) slotImage = GetComponent<Image>();
+            return slotImage != null ? slotImage.sprite : null;
+        }
+    }
+
     public void Init(TroopData data, ShopManager shop)
     {
         troopData = data;
         shopManager = shop;
 
-        // Syncs the data icon to the sprite you've already set in the Inspector
-        if (slotImage != null && slotImage.sprite != null)
-        {
-            data.icon = slotImage.sprite; 
-        }
+        // NOTE: dulu di sini `data.icon = slotImage.sprite;` — itu menulis ke asset TroopData
+        // (ScriptableObject) sehingga icon troop ikut berubah di tempat lain, dan di filter rarity
+        // icon troop bisa tertimpa gambar slot yang salah. Sekarang gambar slot dibaca lewat
+        // SlotSprite oleh ShopManager tanpa mengubah data.
 
         // Ensures the instance exists in the manager's dictionary
         shopManager.GetOrCreateInstance(data);

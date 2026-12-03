@@ -261,12 +261,12 @@ public class EnemyDeployManager : MonoBehaviour
     }
     private int CountAIUnits(TroopRarity rarity)
     {
-        return Enemy.aliveEnemies.Count(e => e.GetTroopData() != null && e.GetTroopData().rarity == rarity);
+        return Enemy.aliveEnemies.Count(e => e != null && e.GetTroopData() != null && e.GetTroopData().rarity == rarity);
     }
 
     private int CountPlayerUnits(TroopRarity rarity)
     {
-        return Troops.aliveTroops.Count(t => t.GetTroopData() != null && t.GetTroopData().rarity == rarity);
+        return Troops.aliveTroops.Count(t => t != null && t.GetTroopData() != null && t.GetTroopData().rarity == rarity);
     }
 
 
@@ -478,7 +478,7 @@ public class EnemyDeployManager : MonoBehaviour
             return;
 
         // 🔹 DEBUG: want to spawn just 1 troop for testing
-        if (debugUseSingleTroop && debugSpawnOnlyOnce)
+        if (GameDebugConfig.IsDebugAllowed && debugUseSingleTroop && debugSpawnOnlyOnce)
         {
             if (!debugHasSpawned)
             {
@@ -495,8 +495,8 @@ public class EnemyDeployManager : MonoBehaviour
             UpdateWaveState();
         }
 
-        // DEBUG: Press B to force spawn boss (for testing)
-        if (Input.GetKeyDown(KeyCode.B))
+        // DEBUG: Press Ctrl+Shift+B to force spawn boss (for testing)
+        if (GameDebugConfig.DebugShortcutPressed(KeyCode.B))
         {
             Debug.Log($"[EnemyDeploy] 🎮 DEBUG: B key pressed! Level: {currentLevel}, Should be 5: {currentLevel == 5}, BossSpawned: {_bossSpawned}, BossTroop: {bossTroop?.name ?? "NULL"}");
             if (currentLevel == 5)
@@ -517,8 +517,8 @@ public class EnemyDeployManager : MonoBehaviour
             }
         }
 
-        // DEBUG: Press N to manually check boss trigger (for testing HP detection)
-        if (Input.GetKeyDown(KeyCode.N))
+        // DEBUG: Press Ctrl+Shift+N to manually check boss trigger (for testing HP detection)
+        if (GameDebugConfig.DebugShortcutPressed(KeyCode.N))
         {
             Debug.Log($"[EnemyDeploy] 🎮 DEBUG: N key pressed! Level: {currentLevel}, Should be 5: {currentLevel == 5}");
             if (currentLevel == 5)
@@ -775,7 +775,7 @@ public class EnemyDeployManager : MonoBehaviour
         TroopData selectedTroop = null;
 
         // 🔹 MODE TESTING: use 1 troop only
-        if (debugUseSingleTroop && debugSingleTroop != null)
+        if (GameDebugConfig.IsDebugAllowed && debugUseSingleTroop && debugSingleTroop != null)
         {
             selectedTroop = debugSingleTroop;
         }
@@ -1023,6 +1023,7 @@ public class EnemyDeployManager : MonoBehaviour
     {
         // Check if any boss units are still alive
         bool bossStillAlive = Enemy.aliveEnemies.Any(enemy =>
+            enemy != null &&
             enemy.GetTroopData() != null &&
             enemy.GetTroopData().rarity == TroopRarity.Boss);
 
@@ -1093,8 +1094,11 @@ public class EnemyDeployManager : MonoBehaviour
             Debug.Log("[EnemyDeploy] 📝 Boss summon text hidden");
         }
 
-        // RESUME GAME
-        Time.timeScale = 1f;
+        // RESUME GAME (kembali ke kecepatan pilihan pemain; jangan buka pause kalau game sudah selesai)
+        if (GameManager.Instance == null)
+            Time.timeScale = 1f;
+        else if (!GameManager.Instance.IsGameOver())
+            Time.timeScale = GameManager.Instance.GetCurrentSpeedMultiplier();
         Debug.Log("[EnemyDeploy] ▶️ BOSS SPAWN COMPLETE - GAME RESUMED! Boss battle begins!");
     }
 

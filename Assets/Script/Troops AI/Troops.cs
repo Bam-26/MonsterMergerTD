@@ -75,6 +75,12 @@ public class Troops : Unit
             moveSpeed = troopData.moveSpeed;
         }
         baseHealth = currentHealth;
+
+        // Jarak serang yang benar-benar dipakai unit ini adalah attackRange (nilai prefab).
+        // Simpan itu sebagai dasar untuk Fog supaya saat Fog selesai range kembali ke nilai
+        // semula (sebelumnya dikembalikan ke nilai TroopData yang bisa berbeda dari prefab).
+        baseAttackRange = attackRange;
+
         SetupFriendlyCollisionIgnore();
 
         // Align Circle Collider with attack range
@@ -89,7 +95,36 @@ public class Troops : Unit
         else
         {
             Debug.Log($"[{name}] CircleCollider2D not found!");
-        }        
+        }
+
+        // Unit yang muncul saat Fog sedang aktif juga terkena pengurangan jarak serang
+        if (WeatherManager.Instance != null && WeatherManager.Instance.IsFogActive)
+            ApplyFogRangeReduction(WeatherManager.FogRangeReduction);
+    }
+
+    // Jaga-jaga kalau object dihancurkan tanpa lewat Die() (mis. merge / cleanup tutorial / ganti scene)
+    private void OnDestroy()
+    {
+        aliveTroops.Remove(this);
+    }
+
+    public void ApplyFogRangeReduction(float amount)
+    {
+        float newRange = Mathf.Max(0, baseAttackRange - amount);
+        attackRange = newRange;
+
+        CircleCollider2D cc = GetComponent<CircleCollider2D>();
+        if (cc != null)
+            cc.radius = newRange;
+    }
+
+    public void RestoreRange()
+    {
+        attackRange = baseAttackRange;
+
+        CircleCollider2D cc = GetComponent<CircleCollider2D>();
+        if (cc != null)
+            cc.radius = baseAttackRange;
     }
 
     public void SetTargetTower(Tower tower)
@@ -379,10 +414,15 @@ public class Troops : Unit
         if (isDead || !useProjectile) return;
 
         if (currentTarget != null)
-            ShootProjectile(currentTarget);
+        {
+            // Tembakan ke unit sudah dilakukan oleh PerformAttack → ShootProjectile
+            // (berbasis cooldown). Kalau di sini menembak lagi, satu serangan = 2 peluru.
+            return;
+        }
         else if (targetTower != null)
         {
-            Vector2 dir = (targetTower.transform.position - projectileSpawnPoint.position).normalized;
+            Vector3 origin = projectileSpawnPoint != null ? projectileSpawnPoint.position : transform.position;
+            Vector2 dir = (targetTower.transform.position - origin).normalized;
             ShootProjectileInDirection(dir);
         }
     }

@@ -87,8 +87,9 @@ public class GameManager : MonoBehaviour
 
     private void Start()
     {
-        // Reset game state for new scene
-        ResetGameState();
+        // NOTE: ResetGameState() sudah dipanggil di Awake() dan OnSceneLoaded().
+        // Memanggilnya lagi di Start() bisa terjadi SETELAH EnemyDeployManager.Start()
+        // memberi koin awal ke AI, sehingga koin AI ikut terhapus.
 
         // Make sure the Game Over panel is off first
         if (gameOverPanel != null)
@@ -116,6 +117,8 @@ public class GameManager : MonoBehaviour
     private void ResetGameState()
     {
         isGameOver = false;
+        // Scene baru selalu mulai di kecepatan normal (LevelManager.Start juga set timeScale = 1)
+        isFastForward = false;
 
         // Reset coins when gameplay starts
         if (CoinManager.Instance != null)
@@ -154,6 +157,8 @@ public class GameManager : MonoBehaviour
                     gameOverPanel = gm.gameOverPanel;
                     gameOverText = gm.gameOverText;
                     currentLevel = gm.currentLevel;
+                    // Panel konfirmasi keluar juga milik scene baru (sebelumnya tertinggal di scene lama)
+                    confirmQuitPanel = gm.confirmQuitPanel;
 
                     // Destroy the scene GameManager since we now have its references
                     Destroy(gm.gameObject);
@@ -165,15 +170,12 @@ public class GameManager : MonoBehaviour
             // Always fix button references when loading a game scene, regardless of whether we transferred references
             FixButtonReferences(scene);
             
-            if ((int)currentLevel >= 1)
+            // Roulette hanya ada di scene level (bukan LevelSelect / Shop)
+            if (IsLevelScene(scene))
             {
                 StartCoroutine(EnableRouletteAfterDialogue());
             }
-            else
-            {
-                Debug.Log("[GameManager] ❄️ Level 1 detected - roulette waits for tutorial");
-            }
-            }
+        }
 
         ResetGameState();
         //Debug.Log($"[GameManager] Scene '{scene.name}' loaded, game state reset. Final Instance: {Instance}");
@@ -191,21 +193,36 @@ public class GameManager : MonoBehaviour
 
             string lowerName = button.name.ToLower();
 
+            // NOTE: RemoveAllListeners() hanya menghapus listener runtime, BUKAN listener
+            // yang dipasang lewat Inspector (persistent). Karena itu listener runtime hanya
+            // ditambahkan kalau Inspector belum memanggil method yang sama pada target yang hidup.
+
             // 1) UPGRADE SUMMON RATE button
             if (lowerName.Contains("upgrade") && lowerName.Contains("summon"))
             {
                 button.onClick.RemoveAllListeners();
-                button.onClick.AddListener(() =>
+                if (!HasLivePersistentCall(button, "UpgradeGachaSystem", null))
                 {
-                    if (GachaManager.Instance != null)
-                        GachaManager.Instance.UpgradeGachaSystem();
-                });
+                    button.onClick.AddListener(() =>
+                    {
+                        if (GachaManager.Instance != null)
+                            GachaManager.Instance.UpgradeGachaSystem();
+                    });
+                }
             }
             // 2) Regular SUMMON button
             else if (lowerName.Contains("summon"))
             {
                 button.onClick.RemoveAllListeners();
-                button.onClick.AddListener(OnSummonButtonClick);
+                if (!HasLivePersistentCall(button, nameof(OnSummonButtonClick), this))
+                    button.onClick.AddListener(OnSummonButtonClick);
+            }
+            // 3) Tombol lain yang di Inspector menunjuk GameManager milik scene
+            //    (mis. Yes/No konfirmasi keluar). GameManager scene itu dihancurkan karena
+            //    GameManager persistent sudah ada, jadi arahkan ulang ke instance ini.
+            else
+            {
+                RebindPersistentGameManagerCalls(button);
             }
             /*
             if (button.gameObject.scene == scene && button.name.Contains("Summon"))
@@ -280,7 +297,9 @@ public void TowerDestroyed(Tower destroyedTower)
 
     private void Update()
     {
-        if (Input.GetKeyDown(KeyCode.Escape) && !isGameOver)
+        // Escape milik Settings kalau Settings sedang terbuka / baru ditutup frame ini,
+        // supaya satu tekan Escape tidak sekaligus menutup Settings dan membuka konfirmasi keluar.
+        if (Input.GetKeyDown(KeyCode.Escape) && !isGameOver && !SettingsManager.IsHandlingEscape())
         {
             if (confirmQuitPanel != null && confirmQuitPanel.activeSelf)
                 ConfirmQuitNo();
@@ -295,18 +314,21 @@ public void TowerDestroyed(Tower destroyedTower)
         }
 
         // Handle fast forward toggle
-        if (Input.GetKeyDown(fastForwardKey) && !isGameOver)
+        // Hanya saat gameplay level berjalan (bukan saat pause/dialog/roulette/settings/menu),
+        // supaya F tidak membatalkan pause yang sedang aktif.
+        if (Input.GetKeyDown(fastForwardKey) && !isGameOver && Time.timeScale > 0f
+            && IsLevelScene(SceneManager.GetActiveScene()))
         {
             ToggleFastForward();
         }
 
-        // ✅ DEBUG: Add 5 coins when 'C' key is pressed
-        if (Input.GetKeyDown(KeyCode.C))
+        // ✅ DEBUG: Add 5 coins with Ctrl+Shift+C
+        if (GameDebugConfig.DebugShortcutPressed(KeyCode.C))
         {
             if (CoinManager.Instance != null)
             {
                 CoinManager.Instance.AddPlayerCoins(5);
-                Debug.Log("[GameManager] 🎁 DEBUG: Added 5 coins (shortcut key 'C')");
+                Debug.Log("[GameManager] 🎁 DEBUG: Added 5 coins (shortcut 'Ctrl+Shift+C')");
             }
         }
     }
@@ -382,7 +404,8 @@ public void TowerDestroyed(Tower destroyedTower)
 
         if (pauseRequests == 0)
         {
-            Time.timeScale = 1f;
+            // Kembali ke kecepatan yang dipilih pemain (normal / fast-forward)
+            Time.timeScale = GetCurrentSpeedMultiplier();
             Debug.Log($"[GameManager] ▶️ Resume requested by {source}");
         }
     }
@@ -430,6 +453,11 @@ public void TowerDestroyed(Tower destroyedTower)
     {
         // If already confirmed, allow quitting
         if (quitConfirmed)
+            return true;
+
+        // Tanpa panel konfirmasi (scene tidak punya / sudah hancur) jangan blokir keluar,
+        // kalau tidak game tidak bisa ditutup sama sekali.
+        if (confirmQuitPanel == null)
             return true;
 
         // Otherwise, show confirmation panel
@@ -495,6 +523,89 @@ public void ConfirmQuitNo()
 
     Debug.Log("[GameManager] Quit cancelled, game resumed");
 }
+
+    /// <summary>
+    /// Dipanggil oleh tombol "Yes" yang bukan milik GameManager (mis. MainMenu.ConfirmQuitYes)
+    /// supaya OnWantsToQuit tidak memveto Application.Quit().
+    /// </summary>
+    public void MarkQuitConfirmed()
+    {
+        quitConfirmed = true;
+    }
+
+    /// <summary>
+    /// Tandai permainan selesai (menang/kalah) tanpa mengubah UI apa pun.
+    /// UI kemenangan/kekalahan tetap ditangani Tower/LevelManager seperti sebelumnya.
+    /// </summary>
+    public void SetGameOver()
+    {
+        isGameOver = true;
+    }
+
+    public static bool IsLevelScene(Scene scene)
+    {
+        return scene.IsValid() && scene.name.StartsWith("Level ");
+    }
+
+    // ==================== BUTTON REBIND HELPERS ====================
+
+    private readonly HashSet<Button> reboundButtons = new HashSet<Button>();
+
+    // True kalau button punya listener Inspector ke method ini pada target yang masih hidup.
+    // expectedTarget == null berarti target apa pun (asal hidup) dianggap cukup.
+    private static bool HasLivePersistentCall(Button button, string methodName, Object expectedTarget)
+    {
+        int count = button.onClick.GetPersistentEventCount();
+        for (int i = 0; i < count; i++)
+        {
+            if (button.onClick.GetPersistentMethodName(i) != methodName)
+                continue;
+
+            Object target = button.onClick.GetPersistentTarget(i);
+            if (target == null)
+                continue;
+
+            if (expectedTarget == null || ReferenceEquals(target, expectedTarget))
+                return true;
+        }
+        return false;
+    }
+
+    // Listener Inspector yang menunjuk GameManager lain (GameManager scene yang dihancurkan)
+    // diarahkan ulang ke instance persistent ini lewat listener runtime.
+    private void RebindPersistentGameManagerCalls(Button button)
+    {
+        if (reboundButtons.Contains(button))
+            return;
+
+        int count = button.onClick.GetPersistentEventCount();
+        bool rebound = false;
+        for (int i = 0; i < count; i++)
+        {
+            Object target = button.onClick.GetPersistentTarget(i);
+            if (ReferenceEquals(target, null) || ReferenceEquals(target, this) || !(target is GameManager))
+                continue;
+
+            switch (button.onClick.GetPersistentMethodName(i))
+            {
+                case nameof(ConfirmQuitYes):
+                    button.onClick.AddListener(ConfirmQuitYes);
+                    rebound = true;
+                    break;
+                case nameof(ConfirmQuitNo):
+                    button.onClick.AddListener(ConfirmQuitNo);
+                    rebound = true;
+                    break;
+                case nameof(ShowConfirmQuit):
+                    button.onClick.AddListener(ShowConfirmQuit);
+                    rebound = true;
+                    break;
+            }
+        }
+
+        if (rebound)
+            reboundButtons.Add(button);
+    }
 
 
 

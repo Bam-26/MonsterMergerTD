@@ -39,6 +39,11 @@ public class ShopManager : MonoBehaviour
         }
     }
 
+    private void OnDestroy()
+    {
+        if (Instance == this) Instance = null;
+    }
+
     void Start()
     {
         ShowAllTroops(); // default view shows all troops
@@ -59,10 +64,16 @@ public class ShopManager : MonoBehaviour
 
             troopSlots[i].gameObject.SetActive(true);
             troopSlots[i].Init(shopTroops[i], this);
+
+            // Slot di tampilan "All" adalah slot yang gambarnya didesain untuk troop ini
+            designSlotByTroopId[shopTroops[i].id] = troopSlots[i];
         }
 
         ClearSelectedTroop();
     }
+
+    // troop id → slot (tampilan All) yang gambarnya dipakai untuk gambar besar di panel kanan
+    private readonly Dictionary<string, TroopSlot> designSlotByTroopId = new Dictionary<string, TroopSlot>();
 
     // Filter to display only troops of the given rarity
     public void ShowRarity(TroopRarity rarity)
@@ -89,7 +100,10 @@ public class ShopManager : MonoBehaviour
         if (selectedTroopInstance == null) return;
 
         troopNameText.text = selectedTroopInstance.data.displayName;
-        troopImageBig.sprite = selectedTroopInstance.data.icon;
+        // Sama seperti sebelumnya (gambar slot dari Inspector), tapi tanpa menimpa TroopData.icon
+        designSlotByTroopId.TryGetValue(selectedTroopInstance.data.id, out TroopSlot designSlot);
+        var slotSprite = designSlot != null ? designSlot.SlotSprite : null;
+        troopImageBig.sprite = slotSprite != null ? slotSprite : selectedTroopInstance.data.icon;
         statsText.text = $"Level: {selectedTroopInstance.level}\n" +
                         $"HP: {selectedTroopInstance.currentHealth}\n" +
                         $"Attack: {selectedTroopInstance.currentAttack}\n" +
@@ -179,6 +193,14 @@ public class ShopManager : MonoBehaviour
             if (slot.gameObject.activeSelf)
                 slot.Refresh();
         }
+    }
+
+    public void ApplyProgressReset()
+    {
+        selectedTroopInstance = null;
+        troopInstances.Clear();
+        ShowAllTroops();
+        if (priceText != null) priceText.text = "";
     }
 
     public void ResetAllTroops()

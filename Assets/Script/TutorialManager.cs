@@ -612,7 +612,16 @@ public class TutorialManager : MonoBehaviour
             StopCoroutine(pauseCoroutine);
             pauseCoroutine = null;
         }
-        Time.timeScale = 1f;
+        // Kembali ke kecepatan pilihan pemain (normal / fast-forward)
+        Time.timeScale = GameManager.Instance != null ? GameManager.Instance.GetCurrentSpeedMultiplier() : 1f;
+    }
+
+    // EnemyDeployManager.tutorialActive adalah static: kalau scene ditinggalkan saat tutorial
+    // masih berjalan (Main Menu / Restart), flag itu tetap true dan AI tidak spawn di level lain.
+    private void OnDestroy()
+    {
+        if (tutorialActive)
+            EnemyDeployManager.tutorialActive = false;
     }
 
     public void StartActualGameplayDirectly()
@@ -739,7 +748,7 @@ public class TutorialManager : MonoBehaviour
         // ✅ FIX: Reset coins when starting real gameplay after tutorial
         if (CoinManager.Instance != null)
         {
-            CoinManager.Instance.ResetCoins();
+            CoinManager.Instance.ResetPlayerCoins(); // koin awal AI tetap
             Debug.Log("[Tutorial] Coins reset for real gameplay start");
         }
 
@@ -788,7 +797,7 @@ public class TutorialManager : MonoBehaviour
 
         if (CoinManager.Instance != null)
         {
-            CoinManager.Instance.ResetCoins();
+            CoinManager.Instance.ResetPlayerCoins(); // koin awal AI tetap
         }
 
         if (WeatherRoulette.Instance != null)

@@ -122,15 +122,13 @@ public class MainMenu : MonoBehaviour
             }
         }
 
-        // CHEAT CODE: Press R+B+S at the same time to reset backstory
-        if (Input.GetKey(KeyCode.R) && Input.GetKey(KeyCode.B) && Input.GetKey(KeyCode.S))
+        // Developer shortcuts: Ctrl+Shift+F8 (backstory), Ctrl+Shift+F9 (progress).
+        if (GameDebugConfig.DebugShortcutPressed(KeyCode.F8))
         {
             ResetBackstoryWithFeedback();
         }
 
-        // CHEAT CODE: Press R+E+S+E+T to reset ALL progress
-        if (Input.GetKey(KeyCode.R) && Input.GetKey(KeyCode.E) && 
-            Input.GetKey(KeyCode.S) && Input.GetKey(KeyCode.T))
+        if (GameDebugConfig.DebugShortcutPressed(KeyCode.F9))
         {
             ResetAllProgressWithFeedback();
         }
@@ -482,6 +480,7 @@ public class MainMenu : MonoBehaviour
     [ContextMenu("Reset Backstory Only")]
     public void ResetBackstorySeen()
     {
+        if (!GameDebugConfig.IsDebugAllowed) return;
         if (PersistenceManager.Instance != null)
         {
             PersistenceManager.Instance.ResetDialogueStatus("Backstory");
@@ -494,6 +493,7 @@ public class MainMenu : MonoBehaviour
     /// </summary>
     public void ResetBackstoryWithFeedback()
     {
+        if (!GameDebugConfig.IsDebugAllowed) return;
         ResetBackstorySeen();
         
         if (AudioManager.Instance != null && AudioManager.Instance.upgradeSFX != null)
@@ -512,31 +512,15 @@ public class MainMenu : MonoBehaviour
 
     private void ResetAllProgress()
     {
-        // Cara Paling Bersih: Hapus File Save Fisik
-        SaveSystem.DeleteSave(); 
+        TryResetAllProgress();
+    }
 
-        // Reset Data di Memory (RAM) PersistenceManager
-        if (PersistenceManager.Instance != null)
-        {
-            // Paksa reload data (karena file sudah hilang, dia akan bikin baru default)
-            PersistenceManager.Instance.LoadGame(); 
-            
-            // Atau kalau mau manual reset di memory biar aman:
-            var data = PersistenceManager.Instance.GetData();
-            data.totalGem = 0;
-            data.maxUnlockedLevel = 1;
-            data.isTutorialCompleted = false;
-            data.seenDialogues.Clear();
-            data.troopLevels.Clear();
-            // Audio settings jangan direset biar player gak kesel
-        }
+    private bool TryResetAllProgress()
+    {
+        if (!GameDebugConfig.IsDebugAllowed || PersistenceManager.Instance == null)
+            return false;
 
-        if (TroopDatabase.Instance != null)
-        {
-            TroopDatabase.Instance.RefreshAllTroops(); 
-        }
-
-        Debug.Log("[MainMenu] 🗑️ SAVE FILE DELETED! Starting fresh.");
+        return PersistenceManager.Instance.ResetProgress();
     }
 
     /*
@@ -631,8 +615,8 @@ public class MainMenu : MonoBehaviour
     /// </summary>
     public void ResetAllProgressWithFeedback()
     {
-        ResetAllProgress();
-        
+        if (!TryResetAllProgress()) return;
+
         Debug.Log("[MainMenu] ✅ ALL progress reset! Game will restart from the beginning.");
         
         // Optional: Show a temporary message to the player
@@ -656,6 +640,12 @@ public void ConfirmQuitYes()
     if (AudioManager.Instance != null)
         AudioManager.Instance.PlayButtonClick();
 
+    // GameManager memveto Application.Quit (wantsToQuit) kalau belum dikonfirmasi.
+    // Tombol Yes di sini adalah konfirmasinya, jadi beri tahu GameManager dulu.
+    if (GameManager.Instance != null)
+        GameManager.Instance.MarkQuitConfirmed();
+    Time.timeScale = 1f;
+
     Application.Quit();
 
     // For testing in Editor
@@ -673,6 +663,10 @@ public void ConfirmQuitNo()
     // Hide confirm quit panel
     if (confirmQuitPanel != null)
         confirmQuitPanel.SetActive(false);
+
+    // Panel ini juga bisa dibuka lewat Escape / tombol close window (GameManager.ShowConfirmQuit
+    // men-set timeScale = 0). Main menu tidak pernah di-pause, jadi kembalikan ke normal.
+    Time.timeScale = 1f;
 
     // Show main menu again
     if (mainMenuButtons != null)

@@ -18,6 +18,7 @@ public class TroopDatabase : MonoBehaviour
         else
         {
             Destroy(gameObject);
+            return; // duplikat tidak perlu membangun data
         }
 
         // Create instances for all troops

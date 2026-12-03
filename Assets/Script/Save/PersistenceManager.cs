@@ -20,20 +20,7 @@ public class PersistenceManager : MonoBehaviour
         Instance = this;
         DontDestroyOnLoad(gameObject);
 
-        data = SaveSystem.LoadFromDisk();
-        if (data == null)
-        {
-            data = new SaveData();
-            Debug.LogWarning("[PersistenceManager] No save found / failed to load. Creating new SaveData.");
-            SaveGame(); // opsional: langsung bikin file
-        }
-
-        // pastikan collections tidak null
-        if (data.troopLevels == null) data.troopLevels = new Dictionary<string, int>();
-        if (data.seenDialogues == null) data.seenDialogues = new List<string>();
-        if (data.completedLevels == null) data.completedLevels = new List<int>();
-
-        Debug.Log("[PersistenceManager] Loaded save data");
+        LoadGame();
     }
 
     private void OnDestroy()
@@ -56,7 +43,8 @@ public class PersistenceManager : MonoBehaviour
 
     public SaveData GetData() => data;
 
-    public void SaveGame()
+    /// <returns>true kalau data benar-benar tertulis ke disk.</returns>
+    public bool SaveGame()
     {
         if (data == null) data = new SaveData();
         if (data.troopLevels == null) data.troopLevels = new Dictionary<string, int>();
@@ -66,12 +54,12 @@ public class PersistenceManager : MonoBehaviour
 
         // Langsung simpan data yang ada di memori ke Disk
         // Tidak perlu CollectFromManagers() lagi karena data sudah di-update secara real-time
-        SaveSystem.SaveToDisk(data);
+        return SaveSystem.SaveToDisk(data);
     }
     #if UNITY_EDITOR
     private void Update()
     {
-        if (!resetTutorialAndDialogues) return;
+        if (!GameDebugConfig.IsDebugAllowed || !resetTutorialAndDialogues) return;
 
         ResetTutorialAndDialogues();
         resetTutorialAndDialogues = false;
@@ -86,14 +74,38 @@ public class PersistenceManager : MonoBehaviour
 
     public void LoadGame()
     {
-        data = SaveSystem.LoadFromDisk();
-        // Tidak perlu ApplyToManagers() lagi karena script lain akan mengambil data sendiri via GetData()
-        if (data == null) data = new SaveData();
+        SaveData loaded = SaveSystem.LoadFromDisk();
+        if (loaded != null)
+            data = loaded;
+        else
+        {
+            // A failed reload preserves memory. Startup may use a temporary session,
+            // but SaveSystem blocks writes until recovery or an explicit reset.
+            if (data == null) data = new SaveData();
+            Debug.LogError("[PersistenceManager] Save could not be loaded. Disk writes are blocked; existing files are preserved.");
+        }
+        EnsureData();
+    }
 
-        if (data.troopLevels == null) data.troopLevels = new Dictionary<string, int>();
-        if (data.seenDialogues == null) data.seenDialogues = new List<string>();
-        if (data.completedLevels == null) data.completedLevels = new List<int>();
+    public bool ResetProgress()
+    {
+        EnsureData();
+        var resetData = new SaveData
+        {
+            masterVolume = AudioManager.Instance != null ? AudioManager.Instance.GetMasterVolume() : data.masterVolume,
+            musicVolume = AudioManager.Instance != null ? AudioManager.Instance.GetMusicVolume() : data.musicVolume,
+            sfxVolume = AudioManager.Instance != null ? AudioManager.Instance.GetSFXVolume() : data.sfxVolume
+        };
 
+        // Commit first; recovery must never revive progress from before this reset.
+        if (!SaveSystem.ResetProgressOnDisk(resetData)) return false;
+        data = resetData;
+        // Unity destroyed objects must use Unity's overloaded null check, not the null-conditional operator.
+        if (GemManager.Instance != null) GemManager.Instance.ApplyProgressReset();
+        if (TroopDatabase.Instance != null) TroopDatabase.Instance.RefreshAllTroops();
+        if (ShopManager.Instance != null) ShopManager.Instance.ApplyProgressReset();
+        Debug.Log("[PersistenceManager] Progress reset; audio settings retained.");
+        return true;
     }
 
     private void EnsureData()

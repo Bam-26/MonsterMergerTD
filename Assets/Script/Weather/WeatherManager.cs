@@ -33,10 +33,48 @@ public class WeatherManager : MonoBehaviour
         DontDestroyOnLoad(gameObject);
     }
 
+    // ==================== FOG STATE ====================
+    public const float FogRangeReduction = 1.5f;
+    private bool fogActive = false;
+    public bool IsFogActive => fogActive;
+
+    // WeatherManager persistent antar scene: cuaca level sebelumnya (hujan asam / fog)
+    // tidak boleh terbawa ke LevelSelect / Shop / level berikutnya.
+    private void OnEnable()
+    {
+        UnityEngine.SceneManagement.SceneManager.sceneLoaded += OnSceneLoaded;
+    }
+
+    private void OnDisable()
+    {
+        UnityEngine.SceneManagement.SceneManager.sceneLoaded -= OnSceneLoaded;
+    }
+
+    private void OnSceneLoaded(UnityEngine.SceneManagement.Scene scene, UnityEngine.SceneManagement.LoadSceneMode mode)
+    {
+        if (Instance != this) return;
+
+        if (fogActive)
+            RestoreFogRanges();
+
+        StopAllCoroutines();
+        StopAllWeatherVFX();
+        CurrentWeather = WeatherType.Sunny;
+        activeWeatherTime = 0f;
+    }
+
     // Start a weather event
     public void StartWeather(WeatherType type, float duration)
     {
-        StopAllCoroutines(); 
+        // Kalau Fog sedang berjalan lalu diganti cuaca lain, coroutine Fog dihentikan sebelum
+        // sempat mengembalikan jarak serang → kembalikan dulu di sini.
+        if (fogActive)
+        {
+            RestoreFogRanges();
+            FogEffect.Instance?.FadeOut();
+        }
+
+        StopAllCoroutines();
 
         // ================= ADDITION =================
         StopAllWeatherVFX();
@@ -84,7 +122,8 @@ public class WeatherManager : MonoBehaviour
 
         while (elapsed < duration)
         {
-            float dt = Time.unscaledDeltaTime;
+            // Ikuti waktu game: berhenti saat pause, lebih cepat saat fast-forward
+            float dt = Time.deltaTime;
             float dmgThisFrame = acidRainDamagePerSecond * dt;
 
             // === Apply damage to troops ===
@@ -254,40 +293,45 @@ public class WeatherManager : MonoBehaviour
 
         FogEffect.Instance?.FadeIn();
 
+        // Unit yang spawn selama Fog aktif membaca flag ini di Start()
+        fogActive = true;
+
         foreach (Troops troop in Troops.aliveTroops.ToList())
         {
             if (troop == null || troop.isDead) continue;
-
-            float newRange = Mathf.Max(0, troop.baseAttackRange - 1.5f);
-            troop.attackRange = newRange;
-
-            CircleCollider2D cc = troop.GetComponent<CircleCollider2D>();
-            if (cc != null)
-                cc.radius = newRange;
+            troop.ApplyFogRangeReduction(FogRangeReduction);
         }
 
         foreach (Enemy enemy in Enemy.aliveEnemies.ToList())
         {
             if (enemy == null || enemy.isDead) continue;
-            enemy.ApplyFogRangeReduction(1.5f);
+            enemy.ApplyFogRangeReduction(FogRangeReduction);
         }
 
         float elapsed = 0f;
         while (elapsed < duration)
-        {   
-            elapsed += Time.unscaledDeltaTime;
+        {
+            elapsed += Time.deltaTime; // ikuti waktu game (pause / fast-forward)
             yield return null;
         }
+
+        RestoreFogRanges();
+
+        CurrentWeather = WeatherType.Sunny;
+        AudioManager.Instance?.StopWeatherAmbience();
+        FogEffect.Instance?.FadeOut();
+        Debug.Log("Fog ENDED");
+    }
+
+    // Kembalikan jarak serang semua unit hidup ke nilai sebelum Fog
+    private void RestoreFogRanges()
+    {
+        fogActive = false;
 
         foreach (Troops troop in Troops.aliveTroops.ToList())
         {
             if (troop == null || troop.isDead) continue;
-
-            troop.attackRange = troop.baseAttackRange;
-
-            CircleCollider2D cc = troop.GetComponent<CircleCollider2D>();
-            if (cc != null)
-                cc.radius = troop.baseAttackRange;
+            troop.RestoreRange();
         }
 
         foreach (Enemy enemy in Enemy.aliveEnemies.ToList())
@@ -295,11 +339,6 @@ public class WeatherManager : MonoBehaviour
             if (enemy == null || enemy.isDead) continue;
             enemy.RestoreRange();
         }
-
-        CurrentWeather = WeatherType.Sunny;
-        AudioManager.Instance?.StopWeatherAmbience();
-        FogEffect.Instance?.FadeOut();
-        Debug.Log("Fog ENDED");
     }
 
     private IEnumerator ClearWeatherAfter(float duration)

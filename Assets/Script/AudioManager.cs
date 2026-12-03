@@ -111,6 +111,10 @@ public class AudioManager : MonoBehaviour
 
     private void OnSceneLoaded(Scene scene, LoadSceneMode mode)
     {
+        // AudioManager persistent: suara khusus level sebelumnya (loop wave/boss, ambience
+        // cuaca, ducking roulette, pitch roda) tidak boleh terbawa ke scene berikutnya.
+        ResetLevelAudioState();
+
         // Level1 - Level5 (buildIndex 2 - 6)
         bool isGameplayLevel = scene.buildIndex >= 2 && scene.buildIndex <= 6;
 
@@ -127,6 +131,39 @@ public class AudioManager : MonoBehaviour
     }
 
 
+
+    private void ResetLevelAudioState()
+    {
+        if (Instance != this) return;
+
+        if (acidRainLoopCo != null) { StopCoroutine(acidRainLoopCo); acidRainLoopCo = null; }
+        if (ambienceFadeRoutine != null) { StopCoroutine(ambienceFadeRoutine); ambienceFadeRoutine = null; }
+        if (waveFadeRoutine != null) { StopCoroutine(waveFadeRoutine); waveFadeRoutine = null; }
+        if (duckRoutine != null) { StopCoroutine(duckRoutine); duckRoutine = null; }
+
+        if (ambientSource != null)
+        {
+            ambientSource.Stop();
+            ambientSource.clip = null;
+            ambientSource.loop = false;
+        }
+
+        if (waveSource != null)
+        {
+            waveSource.Stop();
+            waveSource.clip = null;
+            waveSource.loop = false;
+            waveSource.volume = masterVolume * sfxVolume;
+        }
+
+        if (sfxSource != null)
+            sfxSource.pitch = 1f;
+
+        currentWeather = WeatherType.Sunny;
+        musicDuckMul = 1f;
+        ambientDuckMul = 1f;
+        ApplyVolumeSettings();
+    }
 
     private void Awake()
     {
@@ -360,7 +397,9 @@ public class AudioManager : MonoBehaviour
 
         if (musicSource != null) musicSource.volume = baseMusic * musicDuckMul;
         if (sfxSource != null) sfxSource.volume = baseSfx; // one-shot tidak ikut duck
-        if (ambientSource != null) ambientSource.volume = baseSfx * ambientDuckMul;
+        // Ambience cuaca memakai weatherAmbienceMul (sama seperti saat fade-in di StartWeatherAmbience);
+        // sebelumnya multiplier ini hilang sehingga ambience melonjak keras setiap volume diubah / setelah roulette.
+        if (ambientSource != null) ambientSource.volume = baseSfx * weatherAmbienceMul * ambientDuckMul;
     }
 
     // ==========================
@@ -408,6 +447,9 @@ public class AudioManager : MonoBehaviour
     // Dipanggil RouletteManager saat spin selesai
     public void EndRouletteAudio()
     {
+        // PlayWheelTail mengubah pitch sfxSource; kembalikan supaya SFX lain tidak ikut berubah nada
+        if (sfxSource != null) sfxSource.pitch = 1f;
+
         if (duckRoutine != null) StopCoroutine(duckRoutine);
         duckRoutine = StartCoroutine(DuckRoutine(
             targetMusicMul: 1f,
@@ -639,6 +681,9 @@ public class AudioManager : MonoBehaviour
         // Pastikan PersistenceManager masih ada sebelum menyimpan
         if (PersistenceManager.Instance != null)
         {
+            // OnApplicationQuit berjalan SEBELUM OnDisable, jadi volume terbaru harus dimasukkan
+            // ke data dulu; kalau tidak, perubahan volume sesi ini tidak ikut tersimpan.
+            SaveAudioSettings();
             PersistenceManager.Instance.SaveGame();
             Debug.Log("[AudioManager] Saving settings on exit.");
         }

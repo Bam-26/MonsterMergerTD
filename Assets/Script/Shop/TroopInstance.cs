@@ -159,6 +159,48 @@ public class TroopInstance
         if (!GemManager.Instance.HasEnoughTotalGem(cost))
             return false;
 
+        if (level >= 5)
+            return false;
+
+        PersistenceManager pm = PersistenceManager.Instance;
+        SaveData saveData = pm != null ? pm.GetData() : null;
+
+        if (saveData != null)
+        {
+            // Gem berkurang dan level naik harus tersimpan BERSAMAAN dalam satu kali tulis.
+            // Sebelumnya: gem disimpan dulu, lalu level disimpan terpisah → kalau tulis kedua
+            // gagal / game tertutup di antaranya, gem hilang tanpa level naik.
+            if (saveData.troopLevels == null)
+                saveData.troopLevels = new System.Collections.Generic.Dictionary<string, int>();
+
+            int oldSavedGem = saveData.totalGem;
+            bool hadSavedLevel = saveData.troopLevels.TryGetValue(data.id, out int oldSavedLevel);
+
+            int newGem = GemManager.Instance.totalGem - cost;
+            int newLevel = level + 1;
+
+            saveData.totalGem = newGem;
+            saveData.troopLevels[data.id] = newLevel;
+
+            if (!pm.SaveGame())
+            {
+                // Gagal tulis → kembalikan data di memori, jangan potong gem
+                saveData.totalGem = oldSavedGem;
+                if (hadSavedLevel) saveData.troopLevels[data.id] = oldSavedLevel;
+                else saveData.troopLevels.Remove(data.id);
+
+                Debug.LogError($"[TroopInstance] Upgrade {data.id} gagal disimpan - gem tidak dipotong.");
+                return false;
+            }
+
+            // Tersimpan → baru terapkan ke runtime (setter totalGem memperbarui UI)
+            GemManager.Instance.totalGem = newGem;
+            level = newLevel;
+            ApplyLevelStats();
+            return true;
+        }
+
+        // Fallback (tanpa PersistenceManager): perilaku lama
         // Spend gems
         if (!GemManager.Instance.SpendTotalGem(cost))
             return false;

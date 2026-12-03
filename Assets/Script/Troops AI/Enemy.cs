@@ -77,8 +77,19 @@ public class Enemy : Unit
         {
             Debug.Log($"[{name}] CircleCollider2D not found!");
         }
-        Debug.Log($"[Enemy START] {name} isRanged from TroopData = {troopData.isRanged}, useProjectile = {useProjectile}");
+        // troopData bisa null (prefab tanpa data) → jangan sampai NRE sebelum masuk aliveEnemies
+        Debug.Log($"[Enemy START] {name} isRanged from TroopData = {(troopData != null ? troopData.isRanged.ToString() : "n/a")}, useProjectile = {useProjectile}");
         aliveEnemies.Add(this);
+
+        // Unit yang muncul saat Fog sedang aktif juga terkena pengurangan jarak serang
+        if (WeatherManager.Instance != null && WeatherManager.Instance.IsFogActive)
+            ApplyFogRangeReduction(WeatherManager.FogRangeReduction);
+    }
+
+    // Jaga-jaga kalau object dihancurkan tanpa lewat Die() (mis. cleanup tutorial / ganti scene)
+    private void OnDestroy()
+    {
+        aliveEnemies.Remove(this);
     }
 
     public void SetTargetTower(Tower tower)
@@ -212,10 +223,12 @@ public class Enemy : Unit
     public void FireProjectile()
     {
         if (isDead || !useProjectile) return;
-        
+
         if (currentTarget != null)
         {
-            ShootProjectileAtTarget(currentTarget);
+            // Tembakan ke unit sudah dilakukan oleh PerformAttack → ShootProjectile
+            // (berbasis cooldown). Kalau di sini menembak lagi, satu serangan = 2 peluru.
+            return;
         }
         else if (targetTower != null)
         {
@@ -470,9 +483,9 @@ public class Enemy : Unit
         foreach (Collider2D col in GetComponents<Collider2D>())
             col.enabled = false;
 
-        StartCoroutine(DestroyAfterDeathRealtime());
         // =========================================================
         // ✅ PERBAIKAN: Jalankan Destroy DULUAN sebelum logic lain
+        // (cukup satu coroutine; sebelumnya dijalankan dua kali)
         // =========================================================
         StartCoroutine(DestroyAfterDeathRealtime());
 
@@ -506,8 +519,7 @@ public class Enemy : Unit
         // 3. Cek Debug Force Drop
         bool forceDrop = false;
         if (GameDebugConfig.Instance != null && 
-            GameDebugConfig.Instance.enableDebugging && 
-            GameDebugConfig.Instance.forceGemDrop100)
+            GameDebugConfig.Instance.ShouldForceGemDrop100())
         {
             forceDrop = true;
             Debug.Log($"[GemDrop] 🔧 FORCE DROP ACTIVE for {name}");

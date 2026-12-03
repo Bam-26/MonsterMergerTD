@@ -12,6 +12,28 @@ public class GemManager : MonoBehaviour
     public static event Action<int> OnLevelGemChanged;
 
     public bool IsInitialized { get; private set; }
+    private Coroutine initializationRoutine;
+
+    // Reset without rewards, disk writes, or a later debug initialization grant.
+    public void ApplyProgressReset()
+    {
+        if (initializationRoutine != null)
+        {
+            StopCoroutine(initializationRoutine);
+            initializationRoutine = null;
+        }
+        IsInitialized = true;
+        _totalGem = 0;
+        _levelGem = 0;
+        OnTotalGemChanged?.Invoke(_totalGem);
+        OnLevelGemChanged?.Invoke(_levelGem);
+        UpdateUI();
+    }
+
+    private void OnDestroy()
+    {
+        if (Instance == this) Instance = null;
+    }
 
     [SerializeField] private int _levelGem;
     [SerializeField] private int _totalGem;
@@ -52,12 +74,14 @@ public class GemManager : MonoBehaviour
         else
         {
             Destroy(gameObject);
+            return;
         }
     }
 
     private void Start()
     {
-        StartCoroutine(InitializeGemData());
+        if (!IsInitialized)
+            initializationRoutine = StartCoroutine(InitializeGemData());
     }
 
     private IEnumerator InitializeGemData()
